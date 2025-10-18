@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SDGs不塑永續 -淨灘</title>
+  <style>
+    :root{
+      --header-height:64px;
+      --beach-sand:#f4d29a;
+      --sea:#7bdff6;
+      --accent:#047c9a;
+      --text:#123;
+    }
+    html,body{height:100%;margin:0;font-family: system-ui, -apple-system, "Microsoft JhengHei", sans-serif;color:var(--text)}
+    .game-wrap{height:100vh;display:flex;flex-direction:column;overflow:hidden}
+    header{height:var(--header-height);display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box}
+    .title{font-weight:800;font-size:20px}
+    .scoreboard{text-align:right}
+    .scoreboard .score{font-weight:700}
+    .viewport{flex:1;position:relative;background:linear-gradient(180deg,var(--sea) 0%, #b7eef8 40%, var(--beach-sand) 65%);overflow:hidden}
+    .trash{position:absolute;pointer-events:auto;user-select:none;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:22px;filter:drop-shadow(0 4px 6px rgba(0,0,0,0.18));}
+    .size-small{width:34px;height:34px;font-size:20px}
+    .size-medium{width:46px;height:46px;font-size:28px}
+    .size-large{width:66px;height:66px;font-size:34px}
+    .picked{transform:scale(0.2) rotate(720deg)!important;opacity:0;transition:transform 600ms,opacity 600ms}
+    .modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:white;padding:20px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,0.25);display:none;text-align:center;min-width:260px}
+    .modal.show{display:block}
+    button{background:var(--accent);color:#fff;border:none;padding:8px 12px;border-radius:8px;cursor:pointer;font-weight:600}
+  </style>
+</head>
+<body>
+  <div class="game-wrap">
+    <header>
+      <div class="title">SDGs不塑永續 -淨灘</div>
+      <div class="scoreboard">
+        <div>分數: <span id="score">0</span></div>
+        <div>已撿: <span id="pickedCount">0</span> / <span id="totalCount">50</span></div>
+        <div>剩餘時間: <span id="timeLeft">60</span> 秒</div>
+      </div>
+    </header>
+    <main class="viewport" id="viewport"></main>
+  </div>
+  <div class="modal" id="modal">
+    <h2 id="modalTitle">任務結束</h2>
+    <p id="modalMsg">時間到或垃圾已清理完畢！</p>
+    <button id="restartBtn">重新開始</button>
+  </div>
+
+  <!-- 音效 -->
+  <audio id="pickupSound" src="https://assets.mixkit.co/sfx/preview/mixkit-game-ball-tap-2073.mp3"></audio>
+  <audio id="dropSound" src="https://assets.mixkit.co/sfx/preview/mixkit-small-hit-in-a-game-2071.mp3"></audio>
+  <audio id="winSound" src="https://assets.mixkit.co/sfx/preview/mixkit-winning-notification-2017.mp3"></audio>
+
+  <script>
+    const TOTAL_TRASH=50;
+    const EMOJIS=['🥤','🧴','🛍️','🍶','🧽','📦','🧻','🥡','🧺'];
+    const SIZES=[{cls:'size-small',points:5},{cls:'size-medium',points:10},{cls:'size-large',points:20}];
+    const vp=document.getElementById('viewport');
+    const scoreEl=document.getElementById('score');
+    const pickedEl=document.getElementById('pickedCount');
+    const totalEl=document.getElementById('totalCount');
+    const timeEl=document.getElementById('timeLeft');
+    const modal=document.getElementById('modal');
+    const modalTitle=document.getElementById('modalTitle');
+    const modalMsg=document.getElementById('modalMsg');
+    const restartBtn=document.getElementById('restartBtn');
+    const pickupSound=document.getElementById('pickupSound');
+    const dropSound=document.getElementById('dropSound');
+    const winSound=document.getElementById('winSound');
+
+    totalEl.textContent=TOTAL_TRASH;
+    let score=0,picked=0,generated=0,timeLeft=60;
+
+    function rand(a,b){return Math.random()*(b-a)+a;}
+
+    function spawnTrash(){
+      if(generated>=TOTAL_TRASH) return;
+      const t=document.createElement('div');
+      const s=Math.random()<0.5?0:(Math.random()<0.85?1:2);
+      const size=SIZES[s];
+      t.className='trash '+size.cls;
+      t.dataset.points=size.points;
+      const emoji=EMOJIS[Math.floor(Math.random()*EMOJIS.length)];
+      t.textContent=emoji;
+      const left=rand(2,92);
+      t.style.left=left+'%';
+      t.style.top='-50px';
+      const speed=rand(0.3,1);
+      t.dataset.speed=speed;
+      t.addEventListener('click',pick);
+      vp.appendChild(t);
+      generated++;
+      dropSound.currentTime=0;
+      dropSound.play();
+    }
+
+    function animate(){
+      const items=document.querySelectorAll('.trash');
+      items.forEach(el=>{
+        const top=parseFloat(el.style.top);
+        const speed=parseFloat(el.dataset.speed);
+        if(top<window.innerHeight*0.65-50){
+          el.style.top=(top+speed)+'px';
+        }
+      });
+      requestAnimationFrame(animate);
+    }
+
+    function startSpawning(){
+      const spawnInterval=setInterval(()=>{
+        spawnTrash();
+        if(generated>=TOTAL_TRASH) clearInterval(spawnInterval);
+      },400);
+    }
+
+    function startTimer(){
+      const timer=setInterval(()=>{
+        timeLeft--;
+        timeEl.textContent=timeLeft;
+        if(timeLeft<=0){
+          clearInterval(timer);
+          endGame(false);
+        }
+      },1000);
+    }
+
+    function pick(e){
+      const el=e.currentTarget;
+      if(el.classList.contains('picked'))return;
+      score+=+el.dataset.points;
+      picked++;
+      scoreEl.textContent=score;
+      pickedEl.textContent=picked;
+      el.classList.add('picked');
+      pickupSound.currentTime=0;
+      pickupSound.play();
+      setTimeout(()=>{el.remove();if(picked>=TOTAL_TRASH)endGame(true);},600);
+    }
+
+    function endGame(success){
+      modal.classList.add('show');
+      if(success){
+        modalTitle.textContent='任務成功 🌟';
+        modalMsg.textContent=`你已經清理完所有垃圾，總分 ${score} 分！`;
+        winSound.currentTime=0;
+        winSound.play();
+      }else{
+        modalTitle.textContent='時間到 ⏰';
+        modalMsg.textContent=`你撿了 ${picked} 件垃圾，分數 ${score} 分，請再挑戰一次！`;
+      }
+    }
+
+    restartBtn.onclick=()=>{
+      modal.classList.remove('show');
+      score=0;picked=0;generated=0;timeLeft=60;
+      scoreEl.textContent=0; pickedEl.textContent=0; timeEl.textContent=60;
+      vp.innerHTML='';
+      startGame();
+    };
+
+    function startGame(){
+      startSpawning();
+      animate();
+      startTimer();
+    }
+
+    startGame();
+  </script>
+</body>
+</html>
